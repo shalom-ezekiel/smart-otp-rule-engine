@@ -6,9 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from models.otp import OTPRecord
+from models.user import User
 from schemas.otp import OTPCreate, OTPResponse
+from services.auth import get_current_user
 from services.otp_parser import extract_otp, extract_service
-from services.rule_engine import run_rules
+from job_queue.producer import enqueue_otp_job
 
 router = APIRouter(prefix="/otp", tags=["OTP"])
 
@@ -18,6 +20,7 @@ async def receive_otp(
     payload: OTPCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> OTPRecord:
     """
     Receive  incoming OTP message.
@@ -30,6 +33,7 @@ async def receive_otp(
     service = extract_service(payload.message, payload.sender)
 
     record = OTPRecord(
+        user_id=current_user.id,
         sender=payload.sender,
         message=payload.message,
         otp=otp_code,
@@ -38,16 +42,24 @@ async def receive_otp(
     db.add(record)
     await db.commit()
     await db.refresh(record)
-    # run rules in background
-    background_tasks.add_task(run_rules, record, db)
+    # enqueue job to Redis
+    await enqueue_otp_job(record.id)
 
     return record
 
 
 @router.get("/latest", response_model=OTPResponse)
-async def get_latest_otp(db: AsyncSession = Depends(get_db)) -> OTPRecord:
+async def get_latest_otp(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> OTPRecord:
     """Return the most recently received OTP record."""
-    result = await db.execute(select(OTPRecord).order_by(OTPRecord.id.desc()).limit(1))
+    result = await db.execute(
+        select(OTPRecord)
+        .where(OTPRecord.user_id == current_user.id)
+        .order_by(OTPRecord.id.desc())
+        .limit(1)
+    )
     record = result.scalars().first()
     if not record:
         raise HTTPException(status_code=404, detail="No OTP records found.")
@@ -59,9 +71,14 @@ async def get_all_otps(
     skip: int = 0,
     limit: int = 50,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> list[OTPRecord]:
     """Return all OTP records, newest first. Supports pagination via skip/limit."""
     result = await db.execute(
-        select(OTPRecord).order_by(OTPRecord.id.desc()).offset(skip).limit(limit)
+        select(OTPRecord)
+        .where(OTPRecord.user_id == current_user.id)
+        .order_by(OTPRecord.id.desc())
+        .offset(skip)
+        .limit(limit)
     )
     return list(result.scalars().all())

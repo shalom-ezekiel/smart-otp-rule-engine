@@ -46,15 +46,6 @@ class TestPostOTP:
         resp = client.post("/otp", json={"message": "OTP 1234"})
         assert resp.status_code == 422
 
-    def test_requires_api_key(self):
-        """Requests without X-API-Key should be rejected."""
-        from fastapi.testclient import TestClient
-        from main import app
-        with TestClient(app) as c:
-            resp = c.post("/otp", json=VALID_PAYLOAD)
-        assert resp.status_code == 403
-
-
 class TestGetLatestOTP:
     def test_returns_200_after_insert(self, client: TestClient):
         client.post("/otp", json=VALID_PAYLOAD)

@@ -4,13 +4,15 @@ from starlette.responses import JSONResponse
 
 from config import settings
 
-# Paths that bypass API key auth (Swagger UI, docs)
+# Paths that bypass API key / JWT checks (Swagger UI, docs, auth endpoints)
 _PUBLIC_PATHS = {"/docs", "/redoc", "/openapi.json", "/"}
+_PUBLIC_PREFIXES = ("/auth/",)
 
 
 class APIKeyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if request.url.path in _PUBLIC_PATHS:
+        path = request.url.path
+        if path in _PUBLIC_PATHS or any(path.startswith(p) for p in _PUBLIC_PREFIXES):
             return await call_next(request)
 
         api_key = request.headers.get("X-API-Key")

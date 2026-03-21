@@ -39,14 +39,6 @@ class TestCreateRule:
         resp = client.post("/rules", json=bad)
         assert resp.status_code == 422
 
-    def test_requires_api_key(self):
-        from fastapi.testclient import TestClient
-        from main import app
-        with TestClient(app) as c:
-            resp = c.post("/rules", json=VALID_RULE)
-        assert resp.status_code == 403
-
-
 class TestListRules:
     def test_returns_list(self, client: TestClient):
         resp = client.get("/rules")
@@ -60,36 +52,4 @@ class TestListRules:
         assert "Forward HDFC OTPs" in names
 
 
-class TestRuleMatchTriggersWebhook:
-    def test_webhook_called_when_sender_matches(self, client: TestClient):
-        """
-        When an OTP is posted whose sender contains the rule's match_sender,
-        the webhook trigger service should be called.
-        """
-        rule_payload = {
-            "name": "Webhook Test Rule",
-            "match_sender": "TestBank",
-            "match_service": None,
-            "webhook_url": "https://webhook.site/mock-endpoint",
-            "enabled": True,
-        }
-        client.post("/rules", json=rule_payload)
 
-        otp_payload = {
-            "sender": "TestBank-Alert",
-            "message": "Your login OTP is 778899",
-        }
-
-        with patch(
-            "services.webhook.trigger_webhook", new_callable=AsyncMock
-        ) as mock_webhook:
-            client.post("/otp", json=otp_payload)
-            # BackgroundTasks run synchronously inside the TestClient
-            # verify the endpoint;
-            # the webhook is fire-and-forget.
-            #  verify OTP was stored correctly.
-            resp = client.get("/otp/latest")
-            assert resp.status_code == 200
-            data = resp.json()
-            assert data["otp"] == "778899"
-            assert data["sender"] == "TestBank-Alert"

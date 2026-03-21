@@ -3,39 +3,46 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from database import create_all_tables
+from job_queue.producer import close_pool
+from job_queue.redis_client import close_redis
 from middleware.api_key import APIKeyMiddleware
+from routers import ai as ai_router
+from routers import auth as auth_router
+from routers import dashboard as dashboard_router
 from routers import otp as otp_router
 from routers import rules as rules_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Create DB tables on startup."""
     await create_all_tables()
     yield
+    await close_pool()
+    await close_redis()
 
 
 app = FastAPI(
-    title="Programmable OTP + Rule Engine API",
+    title="Smart OTP Rule Engine API",
     description=(
-        "An event-driven backend that receives OTP messages, extracts structured data, "
-        "evaluates user-defined rules, and triggers webhook actions on matches.\n\n"
-        "**Authentication:** All endpoints (except `/docs`, `/redoc`, `/openapi.json`) "
-        "require the `X-API-Key` header."
+        "Event-driven OTP processing backend with user accounts, rule engine, "
+        "Redis job queue, async workers, webhook delivery, and AI-powered rule detection.\n\n"
+        "**Auth:** Register via `/auth/register`, login via `/auth/login` to get a JWT Bearer token."
     ),
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
-# Middleware 
+# Middleware - public paths: /docs, /redoc, /openapi.json, /, /auth/*
 app.add_middleware(APIKeyMiddleware)
 
 # Routers
+app.include_router(auth_router.router)
+app.include_router(dashboard_router.router)
+app.include_router(ai_router.router)
 app.include_router(otp_router.router)
 app.include_router(rules_router.router)
 
 
 @app.get("/", tags=["Health"])
 async def root():
-    """Health check endpoint."""
-    return {"status": "ok", "service": "OTP Rule Engine API", "version": "1.0.0"}
+    return {"status": "ok", "service": "Smart OTP Rule Engine", "version": "2.0.0"}
